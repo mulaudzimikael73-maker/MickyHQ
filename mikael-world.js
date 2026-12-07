@@ -87,8 +87,27 @@ function render(){
  purchases.querySelectorAll('[data-world-deliver]').forEach(b=>b.onclick=()=>deliver(b.dataset.worldDeliver));
 }
 
+
+async function loadNotificationControl(){
+ const root=$("worldNotificationControl");if(!root)return;
+ root.textContent="Loading notification status…";
+ try{
+  const data=await api("world_ent_hq_status"),c=data.control||{},rs=data.receipts||[],audit=data.audit;
+  const ledger=audit?.ledger||[],duplicateIds=ledger.filter((x,i)=>ledger.findIndex(y=>y.id===x.id)!==i);
+  const unmatched=rs.filter(p=>p.ledgerId&&!ledger.some(x=>x.id===p.ledgerId));
+  root.innerHTML=`<div style="display:flex;flex-wrap:wrap;gap:8px;margin:8px 0"><button class="primary" data-notify-toggle="paused">${c.paused?"Resume":"Pause"} entertainment alerts</button><button class="primary" data-notify-toggle="genericPaused">${c.genericPaused?"Resume":"Pause"} generic alerts</button><button class="primary" data-notify-refresh>Refresh audit</button></div>
+  <p>Entertainment: <b>${c.paused?"Paused":"Active"}</b> · Generic fallback: <b>${c.genericPaused?"Paused":"Active"}</b>. Other dedicated alerts and Telegram commands are unaffected. Paused alerts are not replayed.</p>
+  <p>${audit?`Last reported ticket count: ${Number(audit.ticketCount)||0} · Recent entertainment debits: ${ledger.length} · Repeated ledger IDs: ${duplicateIds.length} · Recent linked tickets without a matching debit in this limited sample: ${unmatched.length}.`:"Awaiting updated LizzyOS ledger snapshot."} No automatic balance adjustments.</p>
+  <div style="max-height:360px;overflow:auto">${rs.map(p=>`<div style="padding:8px 0;border-bottom:1px solid #8885"><b>${esc(p.title)} · ${esc(p.tier)} · ${Number(p.price)||0} MB</b><br><small>${esc(new Date(p.boughtAt).toLocaleString("en-ZA",{timeZone:"Africa/Johannesburg"}))} SAST · ${esc(p.delivery.replaceAll("_"," "))} · ${esc(p.id)}</small></div>`).join("")||"<p>No synced tickets yet.</p>"}</div>
+  <details><summary>Recent entertainment debits</summary>${ledger.map(x=>`<p>${esc(x.description)} · ${Number(x.amount)||0} MB · balance ${Number(x.balanceAfter)||0} MB<br><small>${esc(new Date(x.at).toLocaleString())} · ${esc(x.id)}</small></p>`).join("")||"<p>No debit records in the snapshot.</p>"}</details>`;
+  root.querySelectorAll("[data-notify-toggle]").forEach(btn=>btn.onclick=async()=>{btn.disabled=true;try{const key=btn.dataset.notifyToggle;await api("world_ent_hq_control",{[key]:!c[key]});await loadNotificationControl()}catch(e){root.textContent="Control update failed: "+e.message}});
+  root.querySelector("[data-notify-refresh]").onclick=loadNotificationControl;
+ }catch(e){root.textContent="Notification control unavailable: "+e.message;}
+}
+
 async function load(){
  if(!window.MikaelHQApi)return;
+ loadNotificationControl();
  try{const d=await api('world_snapshot_get');snapshot=d.snapshot||null;render()}catch(e){if($("worldEntStatus"))$("worldEntStatus").textContent=e.message}
  clearInterval(timer);
  timer=setInterval(async()=>{if(!document.getElementById('world')?.classList.contains('hidden'))try{const d=await api('world_snapshot_get');snapshot=d.snapshot||snapshot;render()}catch{}},8000);
